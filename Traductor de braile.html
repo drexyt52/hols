@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traductor de Texto a Braille</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de html2canvas para la descarga de imágenes -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        /* Estilo personalizado para la fuente Inter */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Estilos para los dots de Braille */
+        .braille-dot {
+            width: 1rem; /* 16px */
+            height: 1rem; /* 16px */
+            border-radius: 9999px; /* full */
+            transition: background-color 0.15s ease-in-out;
+        }
+        .dot-raised {
+            background-color: #1f2937; /* gray-800 */
+        }
+        .dot-flat {
+            background-color: #e5e7eb; /* gray-200 */
+        }
+        
+        /* Contenedor para la celda de Braille (2x3) */
+        .braille-cell {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.375rem; /* 6px */
+            padding: 0.5rem; /* 8px */
+            border-radius: 0.5rem; /* rounded-lg */
+            background-color: rgba(243, 244, 246, 0.8); /* bg-gray-100 con opacidad */
+            box-shadow: inset 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            flex-shrink: 0; /* Evita que las celdas se encojan */
+        }
+        
+        /* Espaciador para las palabras */
+        .braille-space {
+            width: 2.5rem; /* 40px - Un poco más ancho que una celda */
+            height: 1rem; /* Altura arbitraria para mantener el flujo */
+            flex-shrink: 0;
+        }
+
+        /* Área de salida con flex-wrap */
+        #braille-output {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 0.75rem 0.5rem; /* 12px vertical, 8px horizontal */
+            line-height: 1.75; /* Para que los saltos de línea se vean bien */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-900 p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-8">
+            <h1 class="text-4xl font-bold text-gray-800">Traductor a Braille</h1>
+            <p class="text-lg text-gray-600 mt-2">Pega tu texto para ver la representación visual en Braille (Grado 1).</p>
+        </header>
+
+        <main class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+            <!-- Columna de Entrada -->
+            <div class="flex flex-col space-y-4">
+                <label for="text-input" class="text-sm font-semibold text-gray-700 uppercase">Tu Texto:</label>
+                <textarea id="text-input"
+                    class="w-full h-80 p-4 border border-gray-300 rounded-lg shadow-sm resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    placeholder="Escribe o pega tu texto aquí..."></textarea>
+                <button id="download-btn"
+                    class="w-full md:w-auto px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors duration-200">
+                    Descargar como Imagen
+                </button>
+            </div>
+
+            <!-- Columna de Salida -->
+            <div class="flex flex-col space-y-4">
+                <label for="braille-output-container" class="text-sm font-semibold text-gray-700 uppercase">Representación en Braille:</label>
+                <div id="braille-output-container" class="w-full h-80 p-4 bg-white border border-gray-300 rounded-lg shadow-inner overflow-auto">
+                    <!-- El contenido de Braille se generará aquí -->
+                    <div id="braille-output">
+                        <span class="text-gray-400">La traducción aparecerá aquí...</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        // --- Mapa Completo de Braille (Español Grado 1) ---
+        // El string de 6 bits representa los puntos:
+        // 1 4
+        // 2 5
+        // 3 6
+        const brailleMap = {
+            // Alfabeto
+            'a': '100000', 'b': '110000', 'c': '100100', 'd': '100110', 'e': '100010',
+            'f': '110100', 'g': '110110', 'h': '110010', 'i': '010100', 'j': '010110',
+            'k': '101000', 'l': '111000', 'm': '101100', 'n': '101110', 'ñ': '110111',
+            'o': '101010', 'p': '111100', 'q': '111110', 'r': '111010', 's': '011100',
+            't': '011110', 'u': '101001', 'v': '111001', 'w': '010111', 'x': '101101',
+            'y': '101111', 'z': '101011',
+
+            // Acentos y Ü (Actualizados según tu especificación)
+            'á': '111011', // 1-2-3-5-6
+            'é': '011101', // 2-3-4-6
+            'í': '001100', // 3-4
+            'ó': '001101', // 3-4-6
+            'ú': '011111', // 2-3-4-5-6
+            'ü': '011011', // 2-3-5-6 (Se mantiene el código anterior)
+
+            // Números (se mapean a a-j)
+            '1': '100000', '2': '110000', '3': '100100', '4': '100110', '5': '100010',
+            '6': '110100', '7': '110110', '8': '110010', '9': '010100', '0': '010110',
+
+            // Puntuación
+            '.': '010011', ',': '010000', ';': '011000', ':': '010010',
+            '?': '010011', '¿': '010011', '!': '011010', '¡': '011010',
+            "'": '001000', '"': '011011', '(': '011010', ')': '011010',
+            // Corregimos paréntesis
+            '(': '110011', ')': '001111',
+            // Llaves
+            '{': '110011', '}': '001111', // Mapeamos igual que paréntesis
+            // Corchetes
+            '[': '110011', ']': '001111', // Mapeamos igual que paréntesis
+            
+            '-': '001001', '_': '001001', '/': '001100', '\\': '001100',
+            '*': '001010', '&': '111101', '@': '100101',
+            
+            // Símbolos especiales (prefijos)
+            'capital': '000001',
+            'number': '001111',
+        };
+
+        const textInput = document.getElementById('text-input');
+        const brailleOutput = document.getElementById('braille-output');
+        const downloadBtn = document.getElementById('download-btn');
+
+        // Función para renderizar una única celda de Braille
+        function renderBrailleCell(bitString) {
+            const cell = document.createElement('div');
+            cell.className = 'braille-cell';
+            cell.setAttribute('aria-hidden', 'true');
+
+            // El orden en el grid es: 1, 4, 2, 5, 3, 6
+            // El orden en el string es: 1, 2, 3, 4, 5, 6
+            // Por lo tanto, los índices del string que van en el grid son:
+            const gridOrderIndices = [0, 3, 1, 4, 2, 5];
+
+            for (const index of gridOrderIndices) {
+                const dot = document.createElement('div');
+                const isRaised = bitString[index] === '1';
+                dot.className = `braille-dot ${isRaised ? 'dot-raised' : 'dot-flat'}`;
+                cell.appendChild(dot);
+            }
+            return cell;
+        }
+
+        // Función para renderizar un espacio
+        function renderBrailleSpace() {
+            const space = document.createElement('div');
+            space.className = 'braille-space';
+            space.setAttribute('aria-hidden', 'true');
+            return space;
+        }
+
+        // Función principal de traducción
+        function translateText() {
+            const text = textInput.value;
+            brailleOutput.innerHTML = ''; // Limpiar salida anterior
+
+            if (text.length === 0) {
+                brailleOutput.innerHTML = '<span class="text-gray-400">La traducción aparecerá aquí...</span>';
+                return;
+            }
+
+            let lastCharWasNumber = false;
+
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+                const charLower = char.toLowerCase();
+
+                // 1. Manejar espacios
+                if (char === ' ') {
+                    brailleOutput.appendChild(renderBrailleSpace());
+                    lastCharWasNumber = false;
+                    continue;
+                }
+
+                // 2. Manejar saltos de línea
+                if (char === '\n') {
+                    // Usar un div que fuerce un salto de línea en flexbox
+                    const breakEl = document.createElement('div');
+                    breakEl.className = 'w-full h-0';
+                    brailleOutput.appendChild(breakEl);
+                    lastCharWasNumber = false;
+                    continue;
+                }
+
+                // 3. Manejar letras mayúsculas
+                if (char >= 'A' && char <= 'Z' || char === 'Ñ') {
+                    brailleOutput.appendChild(renderBrailleCell(brailleMap['capital']));
+                    brailleOutput.appendChild(renderBrailleCell(brailleMap[charLower] || '000000'));
+                    lastCharWasNumber = false;
+                }
+                // 4. Manejar números
+                else if (char >= '0' && char <= '9') {
+                    if (!lastCharWasNumber) {
+                        // Añadir signo de número solo si el caracter anterior no era un número
+                        brailleOutput.appendChild(renderBrailleCell(brailleMap['number']));
+                    }
+                    brailleOutput.appendChild(renderBrailleCell(brailleMap[char] || '000000'));
+                    lastCharWasNumber = true;
+                }
+                // 5. Manejar el resto de caracteres
+                else {
+                    const brailleCode = brailleMap[charLower];
+                    if (brailleCode) {
+                        brailleOutput.appendChild(renderBrailleCell(brailleCode));
+                    } else {
+                        // Caracter desconocido, renderizar celda vacía o signo de interrogación
+                        brailleOutput.appendChild(renderBrailleCell(brailleMap['?'] || '000000'));
+                    }
+                    lastCharWasNumber = false;
+                }
+            }
+        }
+
+        // Función para descargar la imagen
+        function downloadImage() {
+            const outputElement = document.getElementById('braille-output-container');
+            
+            // Usar html2canvas
+            html2canvas(outputElement, {
+                backgroundColor: '#ffffff', // Forzar fondo blanco
+                scale: 2 // Aumentar resolución
+            }).then(canvas => {
+                // Crear un enlace temporal
+                const link = document.createElement('a');
+                link.href = canvas.toDataURL('image/png');
+                link.download = 'traduccion-braille.png';
+                
+                // Simular clic para descargar
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }).catch(err => {
+                console.error('Error al generar la imagen:', err);
+            });
+        }
+
+        // Asignar eventos
+        textInput.addEventListener('input', translateText);
+        downloadBtn.addEventListener('click', downloadImage);
+
+        // Traducción inicial (si hay texto precargado, aunque aquí no hay)
+        translateText();
+    </script>
+
+</body>
+</html>
+
+
